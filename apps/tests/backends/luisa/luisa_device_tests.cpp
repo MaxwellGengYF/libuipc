@@ -20,11 +20,14 @@ TEST_CASE("runtime_init", "[luisa][device]")
 {
     auto& rt = test_runtime();
     CHECK(rt.initialized());
-    // idempotent
-    rt.init("cuda", UIPC_TEST_PROGRAM_PATH);
+    // idempotent: a second init must not re-create the device. The backend name is
+    // whatever the run selected (UIPC_LUISA_BACKEND, "cuda" by default), so the check
+    // is "unchanged", not "cuda" -- the suite also runs on dx/vk.
+    const auto selected = std::string{uipc_luisa_test::test_backend()};
+    rt.init(selected.c_str(), UIPC_TEST_PROGRAM_PATH);
     CHECK(rt.initialized());
     auto name = std::string{rt.backend_name()};
-    CHECK(name == "cuda");
+    CHECK(name == selected);
     auto dev_name = std::string{rt.device().backend_name()};
     CHECK(!dev_name.empty());
 }

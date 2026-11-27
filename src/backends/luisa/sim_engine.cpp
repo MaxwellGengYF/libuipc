@@ -4,6 +4,8 @@
 #include <uipc/common/log.h>
 #include <uipc/common/log_pattern_guard.h>
 
+#include <cstdlib>
+
 #include <backends/common/module.h>
 // T4.3: the constructor touches EngineCreateInfo::config (EngineCreateInfo is
 // only forward-declared by the base engine header).
@@ -139,12 +141,24 @@ SimEngine::~SimEngine()
 
 void SimEngine::init_device(const Json& config)
 {
-    // Device selection: engine config "luisa_backend" (default "cuda").
+    // Device selection, in priority order:
+    //   1. engine config "luisa_backend" ("cuda" / "dx" / "vk" / ...),
+    //   2. the UIPC_LUISA_BACKEND environment variable,
+    //   3. "cuda", the device the backend was ported against.
+    // (2) exists so the same binary and the same scene can be re-targeted at another
+    // LuisaCompute device without editing the scene JSON -- the A/B protocol used to
+    // compare the backends (report.md). Anything the LC runtime does not know is still
+    // rejected by `Context::create_device`, so the fallback cannot hide a typo.
     std::string backend = "cuda";
     if(config.is_object() && config.contains("luisa_backend") &&
        config["luisa_backend"].is_string())
     {
         backend = config["luisa_backend"].get<std::string>();
+    }
+    else if(const char* env_backend = std::getenv("UIPC_LUISA_BACKEND");
+            env_backend != nullptr && env_backend[0] != '\0')
+    {
+        backend = env_backend;
     }
     // OP-A1: the runtime A/B switch from optimize_plan.md §7. Both settings come
     // from the same binary, so the A/B runs in one session on one scene.

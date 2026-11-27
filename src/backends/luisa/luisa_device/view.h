@@ -128,11 +128,18 @@ class LBufferView
         {
             return;
         }
-        // Recorded, not submitted: the copy is ordered after the frame's recorded
-        // kernels, and the caller synchronizes before reading `dst` (so `dst` must
-        // stay alive until that synchronize).
-        auto& stream = s ? *s : LStream::current();
-        stream.record(native().copy_to(lcrt::span<T>{dst.data(), dst.size()}));
+ // Commit *and wait* before returning: the destination is host memory, so there is no
+ // other point at which the caller could legally observe it, and a deferred download is
+ // worse than a slow one -- LC's command list stores `dst.data()` as a raw host pointer,
+ // so a download that outlives this call writes into a destroyed (or reused) buffer.
+ // That is exactly what the dx/vk runs hit: `codes.cview().copy_to(got);` followed
+ // immediately by a host read passed on cuda only because the copy happened to complete
+ // in time, and produced garbage values plus heap corruption / device removal on dx and
+ // vk (report.md section 5). Uploads stay deferred on purpose: `record_upload()` submits
+ // them immediately instead, see copy_from() above.
+ auto& stream = s ? *s : LStream::current();
+ stream.record(native().copy_to(lcrt::span<T>{dst.data(), dst.size()}));
+ stream.flush();
     }
 
     template <typename U>
